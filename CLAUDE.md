@@ -173,11 +173,11 @@ The file gives the AI immediate context about:
 
 ## App.UnhandledException pattern
 
-When building a Xojo app with XMCP, add this event to `App` to enable `get_debug_log` crash reporting. Note: only fires in built apps — the Xojo debugger intercepts exceptions during debug sessions.
+When building a Xojo app with XMCP, add this event to `App` to enable `get_debug_log` crash reporting. It fires in built apps and in debug runs: with the IDE's Break On Exceptions off it runs at once, with it on only after `debug_control` `resume` (see "Crash reporting" in `usage-guide.md`). Use the `Function ... As Boolean` signature: a `Sub` behaves like `Return False`, and the app then hangs in Xojo's modal "must shut down" dialog.
 
 ```xojo
 #tag Event
-	Sub UnhandledException(error As RuntimeException)
+	Function UnhandledException(error As RuntimeException) As Boolean
 	  Var msg As String = "Error: " + error.Message + EndOfLine
 	  msg = msg + "Error Number: " + Str(error.ErrorNumber) + EndOfLine
 	  If error.Stack <> Nil Then
@@ -197,7 +197,11 @@ When building a Xojo app with XMCP, add this event to `App` to enable `get_debug
 	  Var stream As TextOutputStream = TextOutputStream.Open(f)
 	  stream.Write(msg)
 	  stream.Close
-	End Sub
+
+	  // True keeps a debug run going instead of showing Xojo's modal
+	  // "must shut down" dialog; a built app still quits as usual
+	  Return DebugBuild
+	End Function
 #tag EndEvent
 ```
 

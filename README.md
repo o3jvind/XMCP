@@ -293,7 +293,7 @@ Analyzes the current Xojo project for compile errors and warnings without buildi
 
 #### `debug_control`
 
-Controls an active Xojo debug session. Requires a running debug session started with `run_project`.
+Controls an active Xojo debug session. Requires a running debug session started with `run_project` (or, in Xojo's Agentic Mode, with `XojoRunProject.txt`).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

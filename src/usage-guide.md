@@ -18,6 +18,38 @@ This file is automatically loaded as an MCP resource when you connect to XMCP. I
 
 ---
 
+## Xojo Agentic Mode (Xojo 2026r3 and later)
+
+Xojo 2026r3 added **Agentic Mode** (File > Agentic Mode). It requires a text-format project and is saved in the manifest as `AgenticMode=True`. Check for that line in the `.xojo_project` file at the start of a session — it changes three things.
+
+**1. The IDE reloads edited files on its own.** When Agentic Mode is on, do not call `revert_project` after editing files on disk; the IDE has already picked up the change.
+
+**2. You can run the project without IPC.** Create an empty file named `XojoRunProject.txt` in the project folder. Xojo deletes it within a few seconds and starts a debug run. If the build fails, Xojo writes the compile errors to `XojoCompileErrors.txt` in the same folder, one per line, with item, event and line number, e.g.:
+
+    Window1.CountButton.Pressed, line 2: Type mismatch error.  Expected TextLiteral, but got Integer: ...
+
+Wait until `XojoRunProject.txt` is gone, then allow time for the compiler (Xojo suggests 5–10 seconds, more for a large project) before concluding that there are no errors. A stale `XojoCompileErrors.txt` is removed by the next successful run. Clients without their own file tools need the opt-in `write_file`/`read_file` with the project folder in `--file-root`.
+
+Xojo's own instructions ask the agent to run the project this way before finishing, and the user opted into that by turning Agentic Mode on — so using `XojoRunProject.txt` as a compile check is fine without asking each time. It still launches the app in the debugger: stop it with `stop_project` when you are done. `run_project` and `build_project` keep the rule in "Never act without explicit user request".
+
+**3. Agentic Mode only reports compile errors.** Runtime exceptions and `System.DebugLog` output appear only in the IDE's debugger and Messages panel; Xojo writes them to no file. "No `XojoCompileErrors.txt`" means "it compiled", not "it runs correctly". After a run, use XMCP:
+
+- `get_debug_log` — exception message, number and stack, **if** `App` has the `UnhandledException` handler (see "Crash reporting"). With Project > Break On Exceptions off, the log is written immediately; with it on, only after `debug_control` `resume`.
+- `get_system_log` with `<AppName>.debug` — `System.DebugLog` output (macOS only). Exceptions do not appear here.
+- `get_current_location` — returns `<ProjectName> (Debugger)` while a debug session is active, whether the app is running or stopped on an exception. It tells you a session exists, not that it has stopped.
+- `stop_project` — ends the run (verified: the debug process exits).
+
+**Other rules in Agentic Mode:**
+
+- Xojo creates `AGENTS.md` and `XOJO-CODING.md` in the project folder. Read them; they contain Xojo's own conventions for agents and complement this guide.
+- Prefer on-disk edits to `set_code`. Xojo warns that changes made in the IDE while an agent works may be overwritten, and the IDE's reload and its in-memory editor can overwrite each other.
+- Do not edit the `.xojo_project` file while a debug run is in progress. Stop the run first.
+- The rest of XMCP (IDE scripting, `build_project`, debugger control, documentation) still uses the IPC socket and works alongside Agentic Mode.
+
+Observed with Xojo 2026r3 on macOS; Windows and Linux are untested.
+
+---
+
 ## What XMCP can do
 
 XMCP gives you direct control over the Xojo IDE via 31 tools on macOS and 30 on Windows (34 and 33 with the opt-in file tools enabled). The difference is `get_system_log`, which reads the macOS unified log and is not registered on other platforms:
@@ -73,20 +105,21 @@ If you (the AI assistant) are about to take a destructive or hard-to-reverse act
 When you connect to a new Xojo project via XMCP:
 
 1. Call `get_project_info` to confirm the IDE is connected and get the project directory path
-2. Check whether `App` already has an `UnhandledException` handler (see below)
-3. **If not, proactively offer to add it** — this is essential for diagnosing crashes in built apps
+2. Check whether the `.xojo_project` file contains `AgenticMode=True`. If it does, follow "Xojo Agentic Mode" above: no `revert_project` after disk edits, and read the `AGENTS.md`/`XOJO-CODING.md` Xojo placed in the project folder.
+3. Check whether `App` already has an `UnhandledException` handler (see below)
+4. **If not, proactively offer to add it** — it is the only way to see exception details, from debug runs and built apps alike
 
 ---
 
 ## Crash reporting — add UnhandledException to App
 
-In built apps, runtime exceptions are silent unless you add an `UnhandledException` handler. Without it, crashes produce no output visible to XMCP.
+Runtime exceptions are invisible to XMCP unless you add an `UnhandledException` handler — in built apps and debug runs alike. Exceptions never reach the system log, so `get_system_log` will not show them.
 
 Add this to `App.xojo_code` (before the `#tag ViewBehavior` section):
 
 ```xojo
 #tag Event
-    Sub UnhandledException(error As RuntimeException)
+    Function UnhandledException(error As RuntimeException) As Boolean
       Var msg As String = "Error: " + error.Message + EndOfLine
       msg = msg + "Error Number: " + Str(error.ErrorNumber) + EndOfLine
       If error.Stack <> Nil Then
@@ -106,15 +139,24 @@ Add this to `App.xojo_code` (before the `#tag ViewBehavior` section):
       Var stream As TextOutputStream = TextOutputStream.Open(f)
       stream.Write(msg)
       stream.Close
-    End Sub
+
+      // True keeps a debug run going instead of showing Xojo's modal
+      // "must shut down" dialog; a built app still quits as usual
+      Return DebugBuild
+    End Function
 #tag EndEvent
 ```
 
-After adding, ask the user for permission to call `revert_project` to reload the project.
+Use this signature, a `Function` returning `Boolean`. A `Sub` also compiles and writes the log, but behaves like `Return False`: the app then shows Xojo's modal "The application must shut down" dialog, which you cannot dismiss — the run hangs until `stop_project` or until the user clicks OK.
 
-Once in place, use `get_debug_log` after a crash **in a built app** to retrieve the full exception message and stack trace. Without this handler, `get_debug_log` will always return empty — there is nothing to log.
+After adding, ask the user for permission to call `revert_project` to reload the project — unless Agentic Mode is on, in which case the IDE has already reloaded it.
 
-**`UnhandledException` does NOT fire in debug mode.** The Xojo debugger intercepts all exceptions before they reach this handler — they appear in the IDE debugger instead. This handler is only useful in built apps.
+Once in place, use `get_debug_log` after a crash — in a built app, or in a debug run (see below) — to retrieve the full exception message and stack trace. Without this handler, `get_debug_log` will always return empty — there is nothing to log.
+
+**`UnhandledException` also fires in debug runs** (observed with Xojo 2026r3 on macOS). What happens first depends on the IDE's Project > Break On Exceptions setting:
+
+- **Break On Exceptions off (recommended for agent work):** the debugger does not stop; the handler runs at once and `get_debug_log` returns the full message and stack. Ask the user to switch it off when you want to see exceptions from debug runs yourself. It is an IDE-wide setting, not stored in the project — it applies to every project the user opens, so mention that they may want to switch it back on afterwards. On macOS, a client with a shell can check it without asking: `defaults read com.xojo.xojo "Break On All Exceptions"` returns `1` (on) or `0` (off) and updates as soon as the menu item is toggled.
+- **Break On Exceptions on (the default):** the debugger stops on the exception first and shows it in the IDE. Call `debug_control` with `resume`; the handler then runs and writes the log. `get_current_location` cannot tell you whether the run is stopped — it reports `(Debugger)` for the whole session — so ask the user, or resume and then check `get_debug_log`.
 
 **The log file is not cleared automatically.** It may contain data from a previous crash rather than the current one. Always call `get_debug_log` with `clear: true` after reading, so the next crash produces a fresh log.
 
@@ -128,11 +170,11 @@ The recommended workflow, when adding a new `#tag` block (a method, property, co
 1. Call `scaffold_code_block` to generate the correctly formatted block instead of hand-writing `#tag` syntax from memory — it produces the right `Flags`/keyword pairing and `.xojo_window` escaping automatically.
 2. Insert the generated block into the file on disk (using your client's own `Edit`/`Write` tools).
 3. Call `lint_project_file` on the file as a safety net — it catches the four known failure modes (wrong block ordering, `Flags`/keyword mismatches, unclosed `#tag` pairs, `.xojo_window` escape errors), including ones introduced by freehand edits `scaffold_code_block` wasn't used for.
-4. Call `revert_project` to reload the file in the IDE.
+4. Call `revert_project` to reload the file in the IDE — skip this step when Agentic Mode is on (see above).
 
 For edits that only touch code *inside* an existing method body (no new `#tag` blocks), steps 1 and 3 are optional — `scaffold_code_block` has nothing to generate, but running `lint_project_file` afterward is still cheap insurance if you're at all unsure the edit preserved the surrounding tag structure. The minimal workflow is still available:
 1. Edit the file on disk (using your client's own `Edit`/`Write` tools)
-2. Call `revert_project` to reload it in the IDE
+2. Call `revert_project` to reload it in the IDE — skip this step when Agentic Mode is on (see above).
 
 **Do not route edits through `run_ide_script` + `DoShellCommand` + Python/sed.** That path exists as a last resort; it adds fragile quoting, whitespace-sensitivity, and encoding failure modes that the direct approach avoids entirely. If you find yourself writing a shell script to modify a Xojo source file, stop and use your file editing tools instead.
 
@@ -201,7 +243,7 @@ Reference examples of all common file structures are in the `examples/` folder n
    ```
 
 4. **Reload in the IDE**
-   Ask the user for permission first, then call `revert_project`. The reload is destructive to any unsaved IDE-side edits — saving them first would overwrite the disk changes we just made, so the tool deliberately does not save.
+   **If Agentic Mode is on, skip this step** — the IDE reloads changed files automatically. Otherwise ask the user for permission first, then call `revert_project`. The reload is destructive to any unsaved IDE-side edits — saving them first would overwrite the disk changes we just made, so the tool deliberately does not save.
 
 ---
 
@@ -476,6 +518,8 @@ The underlying IDE scripting function `Location` (and therefore `get_current_loc
 
 It does **not** update when the user clicks a **module or class row itself** in the Navigator — `Location` keeps reporting the last code-level item that was open inside it instead. The IDE scripting API has no concept of "a module is selected," only "the last code item that was open."
 
+**During a debug session**, `Location` returns `<ProjectName> (Debugger)` — while the app runs normally, while it is stopped on an exception, and after `resume`. Once the session ends it returns an ordinary location again. Use it to tell whether a debug session is active, not whether it has stopped. (Observed with Xojo 2026r3 on macOS.)
+
 **How to apply:** Don't rely on `get_current_location` (or the no-argument form of other tools) to infer what the user is currently looking at, unless you already know they're focused on a specific method/property/event rather than browsing at the module/class level. When in doubt, ask the user, or use an explicit `location` argument instead of relying on IDE-side "current" state.
 
 ### `get_item_description` — real scope limit: code-level items only
@@ -530,15 +574,15 @@ After certain navigation operations, the IDE briefly closes its IPC socket (~2�
 ### Never act without explicit user request
 
 - **Never call `build_project` unless the user explicitly asks you to build**
-- **Never call `run_project` unless the user explicitly asks you to run**
+- **Never call `run_project` unless the user explicitly asks you to run** (in Agentic Mode, a compile check via `XojoRunProject.txt` is the one exception — see "Xojo Agentic Mode")
 - **Never call `revert_project` without asking the user first** — it discards any unsaved IDE-side edits. (XMCP cannot save them first: that would overwrite the disk changes the reload is meant to ingest.)
 
 Always wait for the user's answer before proceeding. Asking a question and then acting anyway defeats the purpose.
 
 ### Recommended workflow when the user asks to build
 
-1. **Offer to run first**: Before building, offer to call `run_project` to catch syntax errors. **Note:** Runtime errors will only be visible to the user in the Xojo IDE debugger — not to XMCP.
-2. **Run and ask for feedback**: After `run_project` returns, always ask the user if they see any errors or exceptions in the IDE — XMCP cannot see runtime behaviour in debug mode.
+1. **Offer to run first**: Before building, offer to call `run_project` (or, in Agentic Mode, create `XojoRunProject.txt`) to catch syntax errors. **Note:** Without an `UnhandledException` handler, runtime exceptions are visible only in the IDE debugger. With the handler, read them with `get_debug_log` (after `debug_control` `resume` if the debugger stopped on them).
+2. **Run and ask for feedback**: After `run_project` returns, always ask the user whether the app behaves correctly and whether they see errors or exceptions in the IDE — even with the handler, XMCP sees only exceptions, not wrong behaviour.
 3. **Only build if run succeeds** — or if the user explicitly wants to build anyway.
 
 ### What run_project and build_project can and cannot see
@@ -546,13 +590,13 @@ Always wait for the user's answer before proceeding. Asking a question and then 
 | | `run_project` | `build_project` |
 | --- | --- | --- |
 | Syntax errors | ✓ Returns error | ✓ Returns error |
-| Runtime exceptions (debug mode) | ✗ Invisible — IDE debugger catches them | — |
+| Runtime exceptions (debug mode) | ◐ With `UnhandledException`: via `get_debug_log` (after `resume` if the debugger stopped). Without: invisible | — |
 | Runtime exceptions (built app) | — | ✗ Invisible without `UnhandledException` |
 | Build output on disk | — | ✓ Verify `.app` exists after build |
 
 **After `run_project` returns "Project launched in debug mode"**: always ask the user if the app is behaving correctly and if they see any exceptions in the IDE debugger.
 
-**Note:** `run_project` catches syntax errors. Runtime exceptions are visible to the user in the Xojo IDE debugger — but not to XMCP.
+**Note:** `run_project` catches syntax errors. Runtime exceptions reach XMCP only through the `UnhandledException` handler and `get_debug_log`; without the handler they are visible only to the user, in the Xojo IDE debugger.
 
 ### save_project — when and why to call it
 
@@ -576,7 +620,7 @@ Warnings return as success (they don't block building). Errors return as failure
 
 ### debug_control — stepping through a debug session
 
-When a debug session is active (started with `run_project`) and the app is paused at a breakpoint or exception, use `debug_control` to drive execution:
+When a debug session is active (started with `run_project`, or with `XojoRunProject.txt` in Agentic Mode) and the app is paused at a breakpoint or exception, use `debug_control` to drive execution:
 
 | Action | Equivalent IDE action |
 | --- | --- |
@@ -596,7 +640,8 @@ When a debug session is active (started with `run_project`) and the app is pause
 
 | Scenario | Exceptions visible to XMCP? | Where to look |
 | --- | --- | --- |
-| `run_project` (debug mode) | No | User sees them in Xojo IDE debugger |
+| Debug run (`run_project` or `XojoRunProject.txt`) with `UnhandledException` | Yes — via `get_debug_log`, after `debug_control` `resume` if Break On Exceptions is on | Same log file as built apps |
+| Debug run without `UnhandledException` | No | User sees them in Xojo IDE debugger |
 | Built app with `UnhandledException` | Yes — via `get_debug_log` | `/tmp/xmcp_debug.log` on macOS/Linux, `%TEMP%\xmcp_debug.log` on Windows |
 | Built app without `UnhandledException` | No | Nowhere — add the handler |
 
@@ -608,6 +653,7 @@ When a debug session is active (started with `run_project`) and the app is pause
 - Use `list_project_items` to explore the project tree before navigating
 - Use `run_ide_script` to run arbitrary IDE scripting commands when no dedicated tool exists
 - On macOS, use `get_system_log` to retrieve `System.DebugLog` output — works for both debug builds (`AppName.debug`) and built apps (`AppName`). Not available on other platforms — the tool is not registered there.
+- If the project has `AgenticMode=True`, use on-disk edits plus `XojoRunProject.txt` for the edit/compile loop, and XMCP for what Agentic Mode does not expose: exception details (`get_debug_log`), `System.DebugLog` (`get_system_log`), stepping, stopping, release builds and documentation.
 
 ---
 
