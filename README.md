@@ -4,6 +4,8 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that g
 
 XMCP connects to the Xojo IDE via its IPC socket, all through the standard MCP protocol over stdin/stdout. It runs on macOS and Windows, both tested with Xojo 2026r2.1.
 
+> **Using Xojo's Agentic Mode (2026r3 and later)?** XMCP works alongside it and adds what Agentic Mode does not expose, such as exception details from debug runs. See [Xojo Agentic Mode](#xojo-agentic-mode).
+
 ## What XMCP can do
 
 34 tools in total on macOS and 33 on Windows (31 and 30 always on, plus 3 opt-in; `get_system_log` reads the macOS system log and is not registered on Windows) across seven categories — see [Tools](#tools) below for the full reference on each one:
@@ -143,7 +145,9 @@ The server communicates via JSON-RPC over stdin/stdout following the MCP protoco
 You can start XMCP before the Xojo IDE. IDE-dependent tools will return an error until the IDE socket is available.
 XMCP retries both standard socket paths on each IDE request, so tools begin working automatically once the IDE starts.
 
-**Xojo's Agentic Mode** (File > Agentic Mode, Xojo 2026r3 and later) works alongside XMCP. With it on, the IDE reloads files edited on disk by itself, so `revert_project` is not needed, and an agent can start a debug run by creating `XojoRunProject.txt` in the project folder. Agentic Mode reports only compile errors; XMCP adds exception details (`get_debug_log`), `System.DebugLog` output (`get_system_log`), stepping, stopping, release builds and documentation. `usage-guide.md` tells the AI how to combine the two. Tested with Xojo 2026r3 on macOS.
+### Xojo Agentic Mode
+
+Xojo's Agentic Mode (File > Agentic Mode, Xojo 2026r3 and later) works alongside XMCP. With it on, the IDE reloads files edited on disk by itself, so `revert_project` is not needed, and an agent can start a debug run by creating `XojoRunProject.txt` in the project folder. Agentic Mode reports only compile errors; XMCP adds exception details (`get_debug_log`), `System.DebugLog` output (`get_system_log`), stepping, stopping, release builds and documentation. `usage-guide.md` tells the AI how to combine the two. Tested with Xojo 2026r3 on macOS.
 
 ## Tools
 
