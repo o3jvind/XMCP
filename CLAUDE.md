@@ -15,7 +15,7 @@ This is a **Xojo native application** — there is no Makefile, npm, or shell-ba
 - **Output**: `src/Builds - XMCP/macOS ARM 64 bit/XMCP/` — contains the `XMCP` binary, `usage-guide.md`, and `examples/`
 - **Alternatively**: Use the `mcp__xmcp__build_project` MCP tool if XMCP itself is running
 
-There are no automated tests or linting tools; validation happens through Xojo IDE's built-in compiler and manual integration testing with an MCP client.
+There are no automated tests and no CI. Validation happens through Xojo IDE's built-in compiler (`analyze_project`), manual integration testing with an MCP client, and XMCP's own `lint_project_file` tool, which checks the `#tag` format of `.xojo_code`/`.xojo_window` files edited on disk.
 
 ## Architecture
 
@@ -24,16 +24,16 @@ There are no automated tests or linting tools; validation happens through Xojo I
 ```
 MCP Client (stdin/stdout JSON-RPC)
     → MCPKit.ServerApplication  (request routing)
-        → Tool.Run()            (each of 28 tools)
+        → Tool.Run()            (each of 34 tools)
             → IDECommunicator   (IPCSocket to Xojo IDE)
                 → Xojo IDE      (executes IDE scripts, returns results)
 ```
 
 ### Key Components
 
-**`App.xojo_code`** — Entry point. Registers all 28 tools in `Configure()`, auto-detects the Xojo documentation path under `~/Library/Application Support/Xojo/`, initializes `IDECommunicator` and optionally `SemanticSearch`. The global `App.IDE` instance is used by all IDE tools; `App.SemanticSearch` is used by `SearchDocs` when available.
+**`App.xojo_code`** — Entry point. Registers the tools listed in `ConfiguredTools` in `Configure()` (34 on macOS with `--enable-file-tools`, 31 without; one fewer on Windows, where `get_system_log` is not registered), auto-detects the Xojo documentation path under `~/Library/Application Support/Xojo/Xojo/` on macOS or `%APPDATA%\Xojo\Xojo\` on Windows (`Platform.DocsRootPath`), initializes `IDECommunicator` and optionally `SemanticSearch`. The global `App.IDE` instance is used by all IDE tools; `App.SemanticSearch` is used by `SearchDocs` when available.
 
-**`IDECommunicator.xojo_code`** — Handles all IDE socket communication. Uses IDE Communicator Protocol v2 over a Unix domain socket (`/tmp/XojoIDE` or `/private/tmp/XojoIDE`). Messages are NUL-terminated JSON. Sends a `{"protocol": 2}` handshake, then uses tag-based correlation for synchronous request/response. Each tool has its own time limit, changeable with a `timeout` argument where the tool takes one: 10 seconds for `run_ide_script` and the tools that go through `RunScript`, 5 minutes for `analyze_project`, 30 minutes for `build_project` and `run_project`. A request that runs past its limit is not failed and not resent: XMCP keeps the connection open until the IDE answers ("parked") - see Development Notes for why the client must not be quit meanwhile.
+**`IDECommunicator.xojo_code`** — Handles all IDE socket communication. Uses IDE Communicator Protocol v2 over an `IPCSocket`: a Unix domain socket (`/tmp/XojoIDE` or `/private/tmp/XojoIDE`) on macOS and Linux, a TCP socket on `localhost` on Windows. `Platform.IPCSocketPaths` supplies the candidate paths for each platform. Messages are NUL-terminated JSON. Sends a `{"protocol": 2}` handshake, then uses tag-based correlation for synchronous request/response. Each tool has its own time limit, changeable with a `timeout` argument where the tool takes one: 10 seconds for `run_ide_script` and the tools that go through `RunScript`, 5 minutes for `analyze_project`, 30 minutes for `build_project` and `run_project`. A request that runs past its limit is not failed and not resent: XMCP keeps the connection open until the IDE answers ("parked") - see Development Notes for why the client must not be quit meanwhile.
 
 **`MCPKit/`** — The MCP protocol framework (8 classes):
 - `ServerApplication` — JSON-RPC stdin/stdout loop, tool dispatch, and MCP resources handling (`resources/list` / `resources/read`)
@@ -45,10 +45,12 @@ MCP Client (stdin/stdout JSON-RPC)
 
 **`SemanticSearch.xojo_code`** — RAG search provider with two tiers: `Available()` (semantic — DB + embedding server on `http://localhost:8089`, probed once at startup with a 2 s timeout) and `HasDatabase()` (keyword/BM25 — DB only, via `KeywordSearch`). Also serves `SearchNotesKeyword` for the `search_notes` tool and validates `metadata.embedding_dim` (≠768 disables the semantic tier). DB discovery order (in `App.Configure`): `--db-path` → `~/Library/Application Support/dk.o3jvind.xdox/xdox.db` (the XDOX app's canonical DB — the hardcoded bundle id is deliberate) → legacy `DocsPath/xojo_rag.db`. `App.SemanticSearch` is `Nil` only when no DB exists at all. Uses async `URLConnection` + `DoEvents` loop, `SQLiteDatabase`, and cosine similarity over float32 blobs.
 
-**`Tools/`** — 28 tool implementations, each inheriting `MCPKit.Tool` and implementing `Run(args() As MCPKit.ToolArgument) As MCPKit.ToolResult`:
+**`Tools/`** — 34 tool implementations, each inheriting `MCPKit.Tool` and implementing `Run(args() As MCPKit.ToolArgument) As MCPKit.ToolResult`:
 - **19 IDE tools**: list/navigate/read/write project items, build, run, stop, save, analyze, debug control, create items, run IDE scripts, get project info, revert, get/set item description, get/set constant value, get/set selected text
-- **3 documentation tools**: search docs (guides/tutorials), lookup class (API reference), list topics (operate on cached `llms-full.txt` / `llms.txt`)
-- **2 debug tools**: `GetDebugLog` (reads `/tmp/xmcp_debug.log`), `GetSystemLog` (reads macOS unified log via `Shell`)
+- **4 documentation tools**: search docs (guides/tutorials), lookup class (API reference), list topics (operate on cached `llms-full.txt` / `llms.txt`), search notes (`SearchNotes`, via `SemanticSearch`)
+- **3 docset tools**: `ListDocsets`, `SearchDocset`, `GetDocsetEntry` (Dash/Zeal `.docset` bundles registered with `--docset-path`)
+- **2 debug tools**: `GetDebugLog` (reads `/tmp/xmcp_debug.log` on macOS/Linux, `%TEMP%\xmcp_debug.log` on Windows — `Platform.DebugLogFile`), `GetSystemLog` (reads macOS unified log via `Shell`; macOS only, not registered elsewhere)
+- **3 opt-in file tools**: `ReadFile`, `WriteFile`, `HashFile` — registered only with `--enable-file-tools`, sandboxed to `--file-root` directories by `FileGuard`
 - **1 cost tool**: `EstimateRequestCost` (static heuristics, no IDE call)
 - **2 disk-file generation/validation tools** (no IDE call, work even when the IDE is closed): `ScaffoldCodeBlock` generates a correctly formatted `#tag` block (Method/Property/Constant/Event/Shared method/control event/window event) for the caller to insert directly; `LintProjectFile` validates a `.xojo_code`/`.xojo_window` file on disk for the four known failure modes (block ordering, Flags/keyword mismatches, unclosed/mismatched `#tag` pairs, Constant `Default` escaping). Both read their format rules from a machine-readable JSON block embedded in `usage-guide.md` via `FormatRules.Load()` (shared module, `src/FormatRules.xojo_code`) — editing that JSON changes both tools' behavior with no rebuild, only a `usage-guide.md` file copy next to the running binary.
 
@@ -126,7 +128,7 @@ The `BuildApp(buildType, reveal)` function form exists for IDE scripts that need
 
 ## Development Notes
 
-- **macOS only** — socket paths, documentation paths, and the Xojo IDE are macOS-specific.
+- **macOS and Windows** — both are supported and tested with Xojo 2026r2.1; Linux is untested. Platform differences (IPC socket paths, documentation path, `get_system_log`) live in `Platform.xojo_code`; see the README for details.
 - **Xojo IDE must be open** with a project loaded for IDE tools to work.
 - To test changes, rebuild with Xojo IDE, then restart the MCP client session. **A full restart is required, not just a client-side reconnect** — a stale XMCP process keeps running and serving old tool logic even after the MCP client reconnects; kill the process (`pgrep -fl XMCP`, `kill <PID>`) before the client starts a fresh one. **Never quit or restart the client while a request to the IDE is still waiting for an answer** ("parked": it ran past its time limit, and XMCP is holding the connection open until the IDE replies). Quitting stops XMCP, that closes the connection, and on macOS/Linux the Xojo IDE crashes when it then replies. The messages XMCP returns while a request is waiting say this. XMCP cannot guard against it yet: Claude Code stops it with a signal, and XMCP also never notices when a client simply closes the connection it sends requests on - see the README, "Decisions and known limits", including the deferred fix A′. For the same reason, do not kill an XMCP process to "unstick" a waiting request; let the build finish or dismiss the dialog. Also verify which project is actually open (`get_project_info`) before calling `build_project` — the IDE may have a different project open (e.g. `src/examples/Examples.xojo_project`) than the one you intend to rebuild.
 - Source files are `.xojo_code` (plain text, one class/module per file) and `.xojo_project` (key/value text format project manifest). These can be edited as plain text or through the IDE.
@@ -185,7 +187,13 @@ When building a Xojo app with XMCP, add this event to `App` to enable `get_debug
 	    Next
 	  End If
 
-	  Var f As New FolderItem("/tmp/xmcp_debug.log")
+	  // Must match the path get_debug_log reads (Platform.DebugLogFile)
+	  Var f As FolderItem
+	  #If TargetWindows Then
+	    f = SpecialFolder.Temporary.Child("xmcp_debug.log")
+	  #Else
+	    f = New FolderItem("/tmp/xmcp_debug.log", FolderItem.PathModes.Native)
+	  #EndIf
 	  Var stream As TextOutputStream = TextOutputStream.Open(f)
 	  stream.Write(msg)
 	  stream.Close
