@@ -143,6 +143,8 @@ The server communicates via JSON-RPC over stdin/stdout following the MCP protoco
 You can start XMCP before the Xojo IDE. IDE-dependent tools will return an error until the IDE socket is available.
 XMCP retries both standard socket paths on each IDE request, so tools begin working automatically once the IDE starts.
 
+**Xojo's Agentic Mode** (File > Agentic Mode, Xojo 2026r3 and later) works alongside XMCP. With it on, the IDE reloads files edited on disk by itself, so `revert_project` is not needed, and an agent can start a debug run by creating `XojoRunProject.txt` in the project folder. Agentic Mode reports only compile errors; XMCP adds exception details (`get_debug_log`), `System.DebugLog` output (`get_system_log`), stepping, stopping, release builds and documentation. `usage-guide.md` tells the AI how to combine the two. Tested with Xojo 2026r3 on macOS.
+
 ## Tools
 
 Full reference for every tool, organized into the same seven categories as [above](#what-xmcp-can-do).
@@ -254,7 +256,7 @@ Returns information about the currently open project including the project file 
 
 #### `revert_project`
 
-Reverts the current Xojo project to the version saved on disk. Use this after modifying project files (e.g. `.xojo_window`, `.xojo_code`) directly to reload them in the IDE.
+Reverts the current Xojo project to the version saved on disk. Use this after modifying project files (e.g. `.xojo_window`, `.xojo_code`) directly to reload them in the IDE. Not needed when the project is in Xojo's Agentic Mode, where the IDE reloads them itself.
 
 *No parameters.*
 
@@ -394,7 +396,7 @@ Reads the full documentation content for a specific entry from a registered docs
 
 ### Debug Tools
 
-These tools help diagnose runtime errors in Xojo apps by reading exception logs and system diagnostic output. For best results when building an app from scratch with XMCP, add an `App.UnhandledException` handler that writes to `/tmp/xmcp_debug.log` on macOS and Linux, or `%TEMP%\xmcp_debug.log` on Windows (the handler in `usage-guide.md` picks the right one).
+These tools help diagnose runtime errors in Xojo apps by reading exception logs and system diagnostic output. For best results when building an app from scratch with XMCP, add an `App.UnhandledException` handler that writes to `/tmp/xmcp_debug.log` on macOS and Linux, or `%TEMP%\xmcp_debug.log` on Windows (the handler in `usage-guide.md` picks the right one). The handler runs in built apps and in debug runs: at once with the IDE's Break On Exceptions off, after `debug_control` `resume` with it on.
 
 #### `get_debug_log`
 
