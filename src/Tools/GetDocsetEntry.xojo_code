@@ -55,6 +55,12 @@ Inherits MCPKit.Tool
 
 		  Var content As String = target.GetEntry(entryName)
 		  If content = "" Then
+		    // LastError is "" only when the name isn't in the index; otherwise
+		    // the entry exists but couldn't be read, and saying "No entry named"
+		    // would send the caller hunting for a name that is already right.
+		    If target.LastError <> "" Then
+		      Return MCPKit.ToolResult.Failure("Could not read """ + entryName + """ from " + target.DocsetName + ": " + target.LastError)
+		    End If
 		    Return MCPKit.ToolResult.Failure("No entry named """ + entryName + """ found in " + target.DocsetName + ". Use search_docset to find the correct name.")
 		  End If
 
