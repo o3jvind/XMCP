@@ -26,12 +26,11 @@ Inherits MCPKit.Tool
 		    Return MCPKit.ToolResult.Failure("The item_path parameter is required.")
 		  End If
 
-		  Var script As String = "Dim result As Boolean = SelectProjectItem(""" + _
-		  itemPath.ReplaceAll("""", """""") + """)" + EndOfLine + _
-		  "If result Then" + EndOfLine + _
+		  Var script As String = NavigationScript(itemPath) + EndOfLine + _
+		  "If navOK Then" + EndOfLine + _
 		  "  Print ""Selected: "" + Location + "" ("" + TypeOfCurrentLocation + "")""" + EndOfLine + _
 		  "Else" + EndOfLine + _
-		  "  Print ""ERROR: Could not select '" + itemPath.ReplaceAll("""", """""") + "'. The IDE scripting API cannot navigate to method-level items or event handlers. Edit the source file directly on disk instead.""" + EndOfLine + _
+		  "  Print """ + NavigationErrorText(itemPath) + """" + EndOfLine + _
 		  "End If"
 
 		  If App.IDE = Nil Then

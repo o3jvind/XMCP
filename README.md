@@ -177,11 +177,11 @@ Navigates to a specific item in the Xojo IDE Navigator using a dot-separated pat
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `item_path` | String | Yes | Dot-separated path to a top-level item, class or folder (e.g. `App`, `Window1`). Individual methods and events cannot be selected - see [Known Limitations](#known-limitations). |
+| `item_path` | String | Yes | Dot-separated path to an item, class, folder or member (e.g. `Window1`, `Module1.AddNumbers`, `Window1.Button1.Pressed`). Overloaded methods cannot be told apart - see [Known Limitations](#known-limitations). |
 
 #### `get_code`
 
-Reads the source code at the current location in the IDE editor. The `location` parameter reaches only top-level items, not methods or events — omit it and use the IDE's current selection instead. `usage-guide.md` tells the AI to read the source files on disk and to use this tool only when the user asks about code they have open in the IDE.
+Reads the source code at the current location in the IDE editor. The `location` parameter reaches items and their members, such as `Module1.AddNumbers` or `Window1.Button1.Pressed`. `usage-guide.md` tells the AI to read the source files on disk and to use this tool only when the user asks about code they have open in the IDE.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -189,7 +189,7 @@ Reads the source code at the current location in the IDE editor. The `location` 
 
 #### `set_code`
 
-Writes source code to the current location in the IDE editor. Replaces the entire code content at that location. The `location` parameter reaches only top-level items, not methods or events — omit it and use the IDE's current selection instead. Does not save to disk; the user must save manually (Cmd+S). `usage-guide.md` tells the AI to edit source files on disk instead and to use this tool only when the user asks it to change code they have selected in the IDE — in Xojo's Agentic Mode in particular, where the IDE's reload of disk edits and its in-memory editor can overwrite each other.
+Writes source code to the current location in the IDE editor. Replaces the entire code content at that location. The `location` parameter reaches items and their members, such as `Module1.AddNumbers` or `Window1.Button1.Pressed`. Does not save to disk; the user must save manually (Cmd+S). `usage-guide.md` tells the AI to edit source files on disk instead and to use this tool only when the user asks it to change code they have selected in the IDE — in Xojo's Agentic Mode in particular, where the IDE's reload of disk edits and its in-memory editor can overwrite each other.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -645,7 +645,7 @@ On startup, XMCP scans the platform's Xojo application-data folder (`~/Library/A
 - **Documentation tools require local docs** — depend on `llms-full.txt`, `llms.txt`, and `_sources/*.rst.txt` files shipped with the Xojo IDE.
 - **Docset tools require registered bundles** — `list_docsets`, `search_docset`, and `get_docset_entry` return an error until at least one `--docset-path` is supplied; a docset shipped as a `tarix.tgz` archive is extracted to a local cache on first read, which can take a few seconds for a large bundle.
 - **`get_code`, `set_code`, `get_selected_text`, `set_selected_text` require a method or property to be active** — these tools operate on the code editor view. If the selected item in the Navigator is a class, module, or folder (not a method, property, or other code item), they return an error: `No code editor is active. Navigate to a method or property first.`
-- **`select_project_item` navigates to classes and folders, not individual methods or events** — the Xojo IDE scripting API (`SelectProjectItem`) can navigate to top-level items and classes, but not to individual methods, properties, or event implementations. `list_project_items` also does not list events. For the same reason `get_code` and `set_code` with a method or event path (e.g. `Module1.AddNumbers`) fail with "Could not navigate to". To read or write a specific method or event, edit its `.xojo_code` or `.xojo_window` file on disk, as `usage-guide.md` tells the AI to.
+- **Overloaded methods cannot be told apart by path** — `select_project_item`, and the `location` parameter of `get_code`, `set_code`, `get_item_description` and `create_project_item`, reach members such as `Module1.AddNumbers` or `Window1.Button1.Pressed` (the IDE script function `SelectProjectItem` only reaches Navigator items, so XMCP falls back to assigning `Location`). For an overloaded method the IDE always opens the first overload, and adding a signature to the path does not help. `list_project_items` also does not list events. To change one specific overload, edit its `.xojo_code` file on disk.
 - **IPC socket timing after navigation** — the Xojo IDE briefly closes its IPC socket (~2–3 seconds) after certain navigation operations. XMCP handles this with automatic retries (up to 5 × 1 second), so tools work reliably, but sequential IDE calls may take a few seconds longer after navigation.
 - **Parallel tool calls are not supported** — the Xojo IDE accepts only one IPC connection at a time. MCP clients that send parallel tool calls (e.g. Claude Code in some modes) may see connection errors on concurrent requests. Sequential tool calls work reliably.
 

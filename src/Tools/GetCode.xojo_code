@@ -25,10 +25,9 @@ Inherits MCPKit.Tool
 		  Var script As String = ""
 
 		  If location <> "" Then
-		    script = "Dim result As Boolean = SelectProjectItem(""" + _
-		    location.ReplaceAll("""", """""") + """)" + EndOfLine + _
-		    "If Not result Then" + EndOfLine + _
-		    "  Print ""ERROR: Could not navigate to: " + location.ReplaceAll("""", """""") + ". For window event handlers, edit the .xojo_window file directly on disk and call revert_project.""" + EndOfLine + _
+		    script = NavigationScript(location) + EndOfLine + _
+		    "If Not navOK Then" + EndOfLine + _
+		    "  Print """ + NavigationErrorText(location) + """" + EndOfLine + _
 		    "Else" + EndOfLine + _
 		    "  Try" + EndOfLine + _
 		    "    Print Text" + EndOfLine + _

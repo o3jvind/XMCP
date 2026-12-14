@@ -49,8 +49,9 @@ Inherits MCPKit.Tool
 
 		  Var script As String
 		  If location <> "" Then
-		    script = "If Not SelectProjectItem(""" + location.ReplaceAll("""", """""") + """) Then" + EndOfLine + _
-		    "  Print ""ERROR: Could not navigate to: " + location.ReplaceAll("""", """""") + """" + EndOfLine + _
+		    script = NavigationScript(location) + EndOfLine + _
+		    "If Not navOK Then" + EndOfLine + _
+		    "  Print """ + NavigationErrorText(location) + """" + EndOfLine + _
 		    "Else" + EndOfLine + _
 		    "  " + action + EndOfLine + _
 		    "End If"

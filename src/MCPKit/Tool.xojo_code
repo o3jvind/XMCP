@@ -251,6 +251,41 @@ Protected Class Tool
 		End Function
 	#tag EndMethod
 
+	#tag Method, Flags = &h1
+		Protected Function NavigationScript(path As String) As String
+		  // IDE script lines that navigate to `path` and leave the result in the
+		  // Boolean `navOK`. SelectProjectItem only reaches Navigator items
+		  // (modules, classes, windows, folders) and returns False for members, so
+		  // on failure fall back to assigning Location, which does reach methods,
+		  // properties, constants and event implementations. A Location assignment
+		  // gives no result and, for an unknown member, still moves to its parent
+		  // (Location = "Module1.Nope" lands on "Module1"), so success means that
+		  // Location now matches the requested path. The IDE reports control
+		  // events as "Window1.Controls.Button1.Pressed", so that form matches
+		  // "Window1.Button1.Pressed" too. Xojo's String = is case-insensitive.
+		  Var scriptLines() As String
+		  scriptLines.Add(BuildStringVariableScript("navTarget", path))
+		  scriptLines.Add("Dim navOK As Boolean = SelectProjectItem(navTarget)")
+		  scriptLines.Add("If Not navOK Then")
+		  scriptLines.Add("  Location = navTarget")
+		  scriptLines.Add("  Dim navNow As String = Location")
+		  scriptLines.Add("  navOK = (navNow = navTarget) Or (Replace(navNow, "".Controls."", ""."") = navTarget)")
+		  scriptLines.Add("End If")
+		  Return String.FromArray(scriptLines, EndOfLine)
+
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h1
+		Protected Function NavigationErrorText(path As String) As String
+		  // Error text for a failed NavigationScript, as Xojo source between quotes.
+		  Return "ERROR: Could not navigate to: " + path.ReplaceAll("""", """""") + _
+		  ". Check the path: Module1.MyMethod, MyClass.MyProperty, Window1.Opening " + _
+		  "or Window1.Button1.Pressed. Overloaded methods cannot be told apart: " + _
+		  "the IDE always opens the first one."
+		End Function
+	#tag EndMethod
+
 
 	#tag Property, Flags = &h0, Description = 41206465736372697074696F6E206F662077686174207468697320746F6F6C20646F65732E
 		Description As String
