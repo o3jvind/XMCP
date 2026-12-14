@@ -125,6 +125,12 @@ To enable the opt-in file tools for a client with no file tools of its own (e.g.
 }
 ```
 
+On Windows, give `--file-root` Windows paths — with a drive letter or as a network path, and backslashes doubled inside JSON. `/tmp` means nothing there, and an entry that isn't an absolute Windows path is ignored. Without `--file-root` the file tools may use your temporary folder (`%TEMP%`):
+
+```json
+"args": ["--enable-file-tools", "--file-root", "C:\\Users\\you\\Documents\\GitHub"]
+```
+
 ## Usage
 
 ```
@@ -138,7 +144,7 @@ XMCP [options]
 | `-d`, `--docs-path PATH` | Path to Xojo documentation directory (auto-detected if omitted) |
 | `--docset-path PATH` | Path to a Dash/Zeal-style `.docset` bundle. Repeatable — pass once per bundle. |
 | `--enable-file-tools` | Enable the `write_file`/`read_file`/`hash_file` tools (disabled by default) |
-| `--file-root PATHS` | Comma-separated absolute paths the file tools may access (default: `/tmp`) |
+| `--file-root PATHS` | Comma-separated absolute paths the file tools may access (default: `/tmp`; on Windows your temporary folder, `%TEMP%`) |
 
 The server communicates via JSON-RPC over stdin/stdout following the MCP protocol. It is not meant to be run interactively - it is launched by an MCP client (like Claude Code, Codex CLI, or Claude Desktop).
 
@@ -478,6 +484,8 @@ Direct filesystem access for MCP clients with no file tools of their own (e.g. C
 #### File tool sandbox
 
 `--file-root` paths are lexically canonicalised (`.`/`..` resolved, duplicate slashes collapsed, macOS's symlinked `/tmp`, `/var`, `/etc` mapped to `/private`), then resolved through `realpath(3)` before comparison, so a symlink inside an allowed root can't be used to escape it. This narrows but doesn't eliminate the risk: the access check and the file open are separate syscalls, so a symlink swapped in between the two would still escape — Xojo has no `openat`-style primitive to close that gap fully.
+
+On Windows, paths must have a drive letter (`C:\...`) or be network paths (`\\server\share\...`); `/` is accepted as a separator. They are normalised by `GetFullPathNameW`, the routine Windows itself applies when a file is opened, then resolved through `GetFinalPathNameByHandleW`, which follows symlinks and junctions, so a junction inside an allowed root can't be used to escape it either. Paths are compared without regard to case, as Windows does. The `\\?\` and `\\.\` device namespaces are refused. A `--file-root` entry that isn't an absolute path on the current platform — `/tmp` on Windows, say — is ignored, and access-denied messages list the ignored entries.
 
 ## Resources
 

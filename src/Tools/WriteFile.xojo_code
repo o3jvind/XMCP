@@ -6,7 +6,7 @@ Inherits MCPKit.Tool
 		  Super.Constructor("write_file", "Writes text content to a file on disk. Creates the file if it does not exist; overwrites it if it does. Use this to edit Xojo source files (.xojo_code, .xojo_window, .xojo_project) directly on disk — the primary workflow for all code changes. After writing, call revert_project to reload the project in the IDE. Content is written as UTF-8. Parent directories must already exist. Pass expected_hash to refuse the write if the file changed since you last read it. Access is restricted to the directories configured via --file-root.")
 		  
 		  Parameters.Add(New MCPKit.ToolParameter("path", MCPKit.ToolParameterTypes.String_, _
-		  "Absolute path to the file to write (e.g. /Users/you/GitHub/MyApp/src/Tools/MyTool.xojo_code). Must be inside an allowed file root.", _
+		  "Absolute path to the file to write (e.g. /Users/you/GitHub/MyApp/src/Tools/MyTool.xojo_code, or C:\Users\you\GitHub\MyApp\src\Tools\MyTool.xojo_code on Windows). Must be inside an allowed file root.", _
 		  False, "", True))
 		  
 		  Parameters.Add(New MCPKit.ToolParameter("content", MCPKit.ToolParameterTypes.String_, _
