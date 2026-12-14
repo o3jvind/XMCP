@@ -67,7 +67,30 @@ Protected Class Docset
 
 		  Var sh As New Shell
 		  sh.TimeOut = kTarTimeoutMS
-		  sh.Execute("/usr/bin/tar -xzf " + EscapeShellArg(tarixFile.NativePath) + " -C " + EscapeShellArg(destFolder.NativePath))
+		  #If TargetWindows Then
+		    // Windows 10 (version 1803) and later ship bsdtar as System32\tar.exe,
+		    // which reads .tgz. Shell runs commands through cmd.exe there, where
+		    // /usr/bin/tar does not exist and single quotes are not quotes, so
+		    // the paths go in double quotes (a Windows path cannot contain one).
+		    //
+		    // Two traps, both measured on Windows 11:
+		    // - The tar.exe path stays unquoted. cmd.exe strips the first and
+		    //   last quote of a command line that starts with a quote and has
+		    //   more, which mangled the whole line - and Shell.Execute(command,
+		    //   parameters) quotes the command itself, so it can't be used.
+		    //   System32 has no spaces in its path.
+		    // - A folder's NativePath ends in "\", and \" inside an argument
+		    //   reads as an escaped quote, so the trailing "\" is dropped.
+		    Var tarExe As FolderItem = SpecialFolder.System.Child("tar.exe")
+		    If tarExe = Nil Or Not tarExe.Exists Then Return False
+		    Var destPath As String = destFolder.NativePath
+		    While destPath.Length > 3 And destPath.EndsWith("\")
+		      destPath = destPath.Left(destPath.Length - 1)
+		    Wend
+		    sh.Execute(tarExe.NativePath + " -xzf """ + tarixFile.NativePath + """ -C """ + destPath + """")
+		  #Else
+		    sh.Execute("/usr/bin/tar -xzf " + EscapeShellArg(tarixFile.NativePath) + " -C " + EscapeShellArg(destFolder.NativePath))
+		  #EndIf
 
 		  If sh.ExitCode <> 0 Then Return False
 
