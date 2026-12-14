@@ -1319,7 +1319,19 @@ Protected Class IDECommunicator
 		    If frames(i).HasKey("response") Then parts.Add(frames(i).Value("response"))
 		  Next i
 		  If parts.Count > 0 Then merged.Value("xmcp_parts") = parts
-		  
+
+		  // Every Print is its own part, so a script that prints twice has two outputs, and the
+		  // ranking above keeps only one of them as "response". Keep all printed strings too, in
+		  // the order they arrived, so run_ide_script can return everything the script printed.
+		  // Strings only: a Print "" arrives as an empty object and carries nothing to show.
+		  Var outputs As New JSONItem("[]")
+		  For i As Integer = 0 To frames.LastIndex
+		    If ReplyKind(frames(i)) = "output" And frames(i).Value("response").Type = Variant.TypeString Then
+		      outputs.Add(frames(i).Value("response").StringValue)
+		    End If
+		  Next i
+		  If outputs.Count > 1 Then merged.Value("xmcp_outputs") = outputs
+
 		  LogVerbose("Merged " + frames.Count.ToString + " reply parts; primary kind " + ReplyKind(merged) + ".")
 		  Return merged
 		End Function
