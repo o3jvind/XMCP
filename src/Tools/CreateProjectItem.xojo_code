@@ -56,10 +56,9 @@ Inherits MCPKit.Tool
 		  Var script As String = ""
 
 		  If parentLocation <> "" Then
-		    script = "Dim result As Boolean = SelectProjectItem(""" + _
-		    parentLocation.ReplaceAll("""", """""") + """)" + EndOfLine + _
-		    "If Not result Then" + EndOfLine + _
-		    "  Print ""ERROR: Could not navigate to: " + parentLocation.ReplaceAll("""", """""") + """" + EndOfLine + _
+		    script = NavigationScript(parentLocation) + EndOfLine + _
+		    "If Not navOK Then" + EndOfLine + _
+		    "  Print """ + NavigationErrorText(parentLocation) + """" + EndOfLine + _
 		    "Else" + EndOfLine + _
 		    "  DoCommand """ + itemType + """" + EndOfLine + _
 		    "  Print ""Created " + itemType + " at: "" + Location" + EndOfLine + _

@@ -178,7 +178,7 @@ For edits that only touch code *inside* an existing method body (no new `#tag` b
 
 **Do not route edits through `run_ide_script` + `DoShellCommand` + Python/sed.** That path exists as a last resort; it adds fragile quoting, whitespace-sensitivity, and encoding failure modes that the direct approach avoids entirely. If you find yourself writing a shell script to modify a Xojo source file, stop and use your file editing tools instead.
 
-**Do not use `set_code` to write code** — it only covers top-level navigable items, cannot target individual methods, and does not work at all for `.xojo_window` files.
+**Do not use `set_code` to write code** — it replaces a whole method body in the IDE's memory without saving it, cannot tell overloaded methods apart, and cannot change a method's signature or add new members. Editing on disk does all of that.
 
 The only exception is when the user explicitly asks you to read or edit code they have selected in the IDE. In that case, `get_code` and `set_code` without a location parameter work reliably for reading the current selection or replacing it. After writing with `set_code`, always remind the user to save the project (Cmd+S) — `set_code` writes to the IDE editor but does not save to disk.
 
@@ -502,11 +502,15 @@ Always add controls by editing the `.xojo_window` file directly on disk instead.
 
 **`create_project_item` is not affected by this and is safe to use.** The disconnect bug is specific to inserting a control instance onto an already-open window design canvas (`DoCommand "InsertDesktopButton"` and similar `Insert...` commands), not to creating new top-level project items — `create_project_item`'s `item_type` list (`NewMethod`, `NewNote`, `NewWindow`, `NewContainerControl`, etc.) doesn't include any `Insert...` commands, so it can't trigger this bug. New items land only in the IDE's in-memory project state until `save_project` is called, same as `set_code`.
 
-### `select_project_item` cannot navigate to methods or events
+### Navigating to methods, properties and events
 
-The IDE scripting API can navigate to top-level items, classes, modules, and windows — but not to individual methods, properties, or event implementations. Edit the source file directly on disk instead.
+`select_project_item`, and the `location` parameter of `get_code`, `set_code`, `get_item_description` and `create_project_item`, reach items and their members: `Module1.AddNumbers`, `MyClass.MyProperty`, `Window1.Opening` (a window event) and `Window1.Button1.Pressed` (a control event). The IDE script function `SelectProjectItem` only reaches Navigator items and returns False for members, so XMCP then assigns `Location`, which does reach them. In your own `run_ide_script` scripts, use `Location = "Module1.AddNumbers"` the same way.
 
-This is why the `location` parameter on `get_code`, `set_code`, and `get_item_description` only works for top-level items (classes, modules, windows) — passing a method or property path (e.g. `Module1.AddNumbers`) returns `"Could not navigate to: ..."` even when that method exists, because the underlying navigation call can't reach it. Omit `location` and rely on whatever the user currently has open in the IDE's code editor instead.
+Two things to know:
+- **Overloaded methods:** the IDE always opens the first overload, and adding a signature to the path does not help. To change one specific overload, edit the `.xojo_code` file on disk.
+- **A wrong member name moves to its parent:** `Location = "Module1.Nope"` gives no error and lands on `Module1`. XMCP checks that `Location` matches the requested path and reports `"Could not navigate to: ..."` otherwise, but in your own scripts check `Location` after assigning it.
+
+Editing on disk stays the main way to change code; see "How to edit code".
 
 `list_project_items` also does not list events — only methods, properties, and constants appear as children.
 

@@ -65,6 +65,17 @@ Inherits MCPKit.Tool
 
 		  If response.HasKey("response") Then
 		    Var resp As Variant = response.Value("response")
+		    // A script that printed more than once: MergeReply keeps all printed strings in order
+		    // under xmcp_outputs. Return them one per line, as the script printed them.
+		    If response.HasKey("xmcp_outputs") Then
+		      Var outputs As JSONItem = response.Value("xmcp_outputs")
+		      Var printed() As String
+		      For i As Integer = 0 To outputs.Count - 1
+		        printed.Add(outputs.ValueAt(i).StringValue)
+		      Next i
+		      Return MCPKit.ToolResult.Success(String.FromArray(printed, EndOfLine) + suffix)
+		    End If
+
 		    If resp.Type = Variant.TypeString Then
 		      // Exact, not trimmed, unlike build_project, run_project and analyze_project - and
 		      // that difference is deliberate. Those three trim a protocol reply: whether a build
