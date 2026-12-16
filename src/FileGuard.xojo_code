@@ -13,13 +13,13 @@ Protected Module FileGuard
 		  // allowed; it is kept in IgnoredRootsDescription so the startup log
 		  // and every access-denied message can say why it has no effect,
 		  // rather than leaving the user to guess.
-
+		  
 		  mEnabled = enabled
 		  mRoots.RemoveAll
 		  mIgnoredRoots.RemoveAll
-
+		  
 		  If Not enabled Then Return
-
+		  
 		  Var cleaned As String = rootsCSV.Trim
 		  If cleaned = "" Then
 		    #If TargetWindows Then
@@ -28,7 +28,7 @@ Protected Module FileGuard
 		      cleaned = "/tmp"
 		    #EndIf
 		  End If
-
+		  
 		  Var parts() As String = cleaned.Split(",")
 		  For Each p As String In parts
 		    Var candidate As String = p.Trim
@@ -42,7 +42,7 @@ Protected Module FileGuard
 		      mIgnoredRoots.Add(candidate)
 		    End If
 		  Next p
-
+		  
 		End Sub
 	#tag EndMethod
 
@@ -80,7 +80,7 @@ Protected Module FileGuard
 		  //
 		  // Lexical only by design -- callers pair this with ResolvedOrLexical,
 		  // which resolves symlinks, and re-normalise the result.
-
+		  
 		  #If TargetWindows Then
 		    Return NormalizeWindowsPath(path)
 		  #EndIf
@@ -88,10 +88,10 @@ Protected Module FileGuard
 		  Var t As String = path.Trim
 		  Var firstChar As String = t.Left(1)
 		  If firstChar <> "/" Then Return ""
-
+		  
 		  Var segs() As String = t.Split("/")
 		  Var stack() As String
-
+		  
 		  For Each seg As String In segs
 		    If seg = "" Or seg = "." Then Continue
 		    If seg = ".." Then
@@ -102,10 +102,10 @@ Protected Module FileGuard
 		    End If
 		    stack.Add(seg)
 		  Next seg
-
+		  
 		  Var joined As String = String.FromArray(stack, "/")
 		  Var result As String = "/" + joined
-
+		  
 		  // Map macOS symlinked system prefixes to their real /private locations.
 		  Var head5 As String = result.Left(5)
 		  If result = "/tmp" Or head5 = "/tmp/" Then
@@ -115,9 +115,9 @@ Protected Module FileGuard
 		  ElseIf result = "/etc" Or head5 = "/etc/" Then
 		    result = "/private" + result
 		  End If
-
+		  
 		  Return result
-
+		  
 		End Function
 	#tag EndMethod
 
@@ -125,12 +125,12 @@ Protected Module FileGuard
 		Function Validate(path As String, ByRef reason As String) As Boolean
 		  // Returns True when the given path is inside one of the allowed roots.
 		  // On failure, reason is set to a message suitable for a ToolResult.
-
+		  
 		  If Not mEnabled Then
 		    reason = "File tools are disabled. Start XMCP with --enable-file-tools to enable them."
 		    Return False
 		  End If
-
+		  
 		  Var norm As String = NormalizePath(path)
 		  If norm = "" Then
 		    #If TargetWindows Then
@@ -145,25 +145,25 @@ Protected Module FileGuard
 		  // Lexical normalisation alone lets a link inside an allowed root point
 		  // anywhere on the disk.
 		  norm = NormalizePath(ResolvedOrLexical(norm))
-
+		  
 		  Var sep As String = Separator
 		  For Each root As String In mRoots
 		    // Windows compares paths without regard to case, and Xojo's "="
 		    // on strings ignores case too.
 		    If norm = root Then Return True
-
+		    
 		    // A root that already ends in the separator is a drive or the
 		    // filesystem root itself ("C:\", "/").
 		    Var prefix As String = root + sep
 		    If root.EndsWith(sep) Then
 		      prefix = root
 		    End If
-
+		    
 		    Var prefixLen As Integer = prefix.Length
 		    Var head As String = norm.Left(prefixLen)
 		    If head = prefix Then Return True
 		  Next root
-
+		  
 		  Var rootsList As String = String.FromArray(mRoots, ", ")
 		  If mRoots.Count = 0 Then
 		    reason = "Access denied: no --file-root folder can be used, so no path is allowed."
@@ -174,7 +174,7 @@ Protected Module FileGuard
 		    reason = reason + " Ignored --file-root entries, because they aren't absolute paths on this platform: " + String.FromArray(mIgnoredRoots, ", ") + "."
 		  End If
 		  Return False
-
+		  
 		End Function
 	#tag EndMethod
 
@@ -218,7 +218,8 @@ Protected Module FileGuard
 		  // Canonicalise an absolute Windows path: "C:\..." or "\\server\share\...",
 		  // with "/" accepted as a separator. Returns "" for anything else -
 		  // relative paths, "C:foo", "\foo" without a drive, the "\\?\" and
-		  // "\\.\" device namespaces, and reserved device names such as CON.
+		  // "\\.\" device namespaces, and a device name such as CON where Windows
+		  // still maps it to one (see below).
 		  //
 		  // The path is normalised by GetFullPathNameW, the same routine Windows
 		  // applies when a file is opened, so "." and "..", duplicate
@@ -400,16 +401,16 @@ Protected Module FileGuard
 
 	#tag Note, Name = DesignNotes
 		FileGuard is the security policy for the write_file / read_file / hash_file tools.
-
+		
 		The file tools are DISABLED by default and only registered when the server is
 		started with --enable-file-tools. When enabled, access is restricted to the
 		directories listed in --file-root (comma-separated absolute paths, default /tmp,
 		on Windows the user's temporary folder).
-
+		
 		Rationale: the other XMCP tools all go through the Xojo IDE, which forms a
 		natural boundary. Direct filesystem access is a larger attack surface (prompt
 		injection, confused deputy), so it is opt-in and sandboxed.
-
+		
 		macOS and Linux: canonicalisation is lexical (dot-segments, duplicate slashes,
 		macOS /private prefix mapping) and is then resolved through realpath(3), so a
 		symlink inside an allowed root cannot be used to write outside it. For a path
@@ -420,8 +421,10 @@ Protected Module FileGuard
 		GetFullPathNameW - the routine Windows itself applies when a file is opened -
 		and then resolved through GetFinalPathNameByHandleW, which follows symlinks and
 		junctions, with the same parent fallback. Paths are compared without regard to
-		case, as Windows does. The \\?\ and \\.\ device namespaces and reserved device
-		names (CON, NUL, ...) are refused.
+		case, as Windows does. The \\?\ and \\.\ device namespaces are refused, and so
+		is a device name (CON, NUL, ...) where Windows still maps it to a device;
+		Windows 11 no longer does that inside a full path, where it is an ordinary
+		file name.
 
 		Residual risk: the check and the subsequent open are separate syscalls, so a
 		symlink swapped in between the two would still escape. Xojo exposes no
