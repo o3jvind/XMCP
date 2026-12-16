@@ -47,13 +47,19 @@ Protected Class Docset
 		  // from there afterward — Xojo's FolderItem.Unzip only understands
 		  // the ZIP format, not tar+gzip, so this shells out to the system
 		  // `tar` binary (same approach as GetSystemLog's `log show` call).
+		  //
+		  // On failure, mExtractError says why, so get_docset_entry can report
+		  // it instead of a misleading "No entry named ...".
 		  If mDocumentsPath <> Nil And mDocumentsPath.Exists Then Return True
 		  If mTarixExtractAttempted Then Return mDocumentsPath <> Nil And mDocumentsPath.Exists
 
 		  mTarixExtractAttempted = True
 
 		  Var tarixFile As FolderItem = mBundlePath.Child("Contents").Child("Resources").Child("tarix.tgz")
-		  If tarixFile = Nil Or Not tarixFile.Exists Then Return False
+		  If tarixFile = Nil Or Not tarixFile.Exists Then
+		    mExtractError = "The docset has no Contents/Resources/Documents folder and no tarix.tgz archive."
+		    Return False
+		  End If
 
 		  // FolderItem.Child returns Nil if any path component up to the
 		  // immediate parent doesn't exist yet on disk — it does not create
@@ -61,21 +67,103 @@ Protected Class Docset
 		  // a path string. So each level below ApplicationData must be
 		  // resolved and created (if missing) before descending further.
 		  Var destFolder As FolderItem = EnsureCacheFolder(mName)
-		  If destFolder = Nil Then Return False
+		  If destFolder = Nil Then
+		    mExtractError = "Could not create the docset cache folder dk.o3jvind.xmcp/docset-cache/" + mName + " in the application data folder."
+		    Return False
+		  End If
 
-		  Const kTarTimeoutMS = 120000 // large docsets can be 50+ MB compressed
+		  // An earlier run may already have extracted this archive. Reuse that
+		  // extraction only if the marker written after a successful extraction
+		  // matches the archive's current size and date, so a half-finished
+		  // extraction (e.g. the process was stopped mid-way) or one from an
+		  // older version of the docset is extracted again.
+		  Const kExtractedMarker = ".xmcp-extracted"
+		  Var stamp As String = tarixFile.Length.ToString + " " + tarixFile.ModificationDateTime.SQLDateTime
+		  Var marker As FolderItem = destFolder.Child(kExtractedMarker)
+		  If marker <> Nil And marker.Exists Then
+		    Var saved As String
+		    Try
+		      Var mis As TextInputStream = TextInputStream.Open(marker)
+		      saved = mis.ReadAll
+		      mis.Close
+		    Catch e As IOException
+		      saved = ""
+		    End Try
+
+		    If saved.Trim = stamp Then
+		      Var cached As FolderItem = FindDocumentsFolder(destFolder)
+		      If cached <> Nil Then
+		        mDocumentsPath = cached
+		        Return True
+		      End If
+		    End If
+
+		    // Stale or unreadable: remove it so a failed extraction below can't
+		    // leave a matching marker next to incomplete files.
+		    Try
+		      marker.Remove
+		    Catch e As IOException
+		    End Try
+		  End If
+
+		  // Large docsets can be 50+ MB compressed; Xojo's own docset is 177 MB
+		  // and took 85 s to extract on Windows 11, so allow generous headroom.
+		  // Only the first read pays this: later runs reuse the extraction.
+		  Const kTarTimeoutMS = 300000
 
 		  Var sh As New Shell
 		  sh.TimeOut = kTarTimeoutMS
-		  sh.Execute("/usr/bin/tar -xzf " + EscapeShellArg(tarixFile.NativePath) + " -C " + EscapeShellArg(destFolder.NativePath))
+		  #If TargetWindows Then
+		    // Windows 10 (version 1803) and later ship bsdtar as System32\tar.exe,
+		    // which reads .tgz. Shell runs commands through cmd.exe there, where
+		    // /usr/bin/tar does not exist and single quotes are not quotes, so
+		    // the paths go in double quotes (a Windows path cannot contain one).
+		    //
+		    // Two traps, both measured on Windows 11:
+		    // - The tar.exe path stays unquoted. cmd.exe strips the first and
+		    //   last quote of a command line that starts with a quote and has
+		    //   more, which mangled the whole line - and Shell.Execute(command,
+		    //   parameters) quotes the command itself, so it can't be used.
+		    //   System32 has no spaces in its path.
+		    // - A folder's NativePath ends in "\", and \" inside an argument
+		    //   reads as an escaped quote, so the trailing "\" is dropped.
+		    Var tarExe As FolderItem = SpecialFolder.System.Child("tar.exe")
+		    If tarExe = Nil Or Not tarExe.Exists Then
+		      mExtractError = "Cannot extract tarix.tgz: tar.exe was not found in the Windows System32 folder (it ships with Windows 10 version 1803 and later)."
+		      Return False
+		    End If
+		    Var destPath As String = destFolder.NativePath
+		    While destPath.Length > 3 And destPath.EndsWith("\")
+		      destPath = destPath.Left(destPath.Length - 1)
+		    Wend
+		    sh.Execute(tarExe.NativePath + " -xzf """ + tarixFile.NativePath + """ -C """ + destPath + """")
+		  #Else
+		    sh.Execute("/usr/bin/tar -xzf " + EscapeShellArg(tarixFile.NativePath) + " -C " + EscapeShellArg(destFolder.NativePath))
+		  #EndIf
 
-		  If sh.ExitCode <> 0 Then Return False
+		  If sh.ExitCode <> 0 Then
+		    mExtractError = "Could not extract " + tarixFile.NativePath + " (tar exit code " + sh.ExitCode.ToString + ")"
+		    Var output As String = sh.Result.Trim
+		    If output <> "" Then mExtractError = mExtractError + ": " + output.Left(500)
+		    Return False
+		  End If
 
 		  // The archive contains the whole bundle (e.g. "AppleScript.docset/
 		  // Contents/Resources/Documents/..."), not just the Documents subtree,
 		  // so locate Documents/ wherever it landed inside the extracted tree.
 		  Var extractedDocuments As FolderItem = FindDocumentsFolder(destFolder)
-		  If extractedDocuments = Nil Then Return False
+		  If extractedDocuments = Nil Then
+		    mExtractError = "Extracted " + tarixFile.NativePath + " but found no Documents folder in it."
+		    Return False
+		  End If
+
+		  // Not fatal if this fails: the next start just extracts again.
+		  Try
+		    Var mos As TextOutputStream = TextOutputStream.Create(destFolder.Child(kExtractedMarker))
+		    mos.Write(stamp)
+		    mos.Close
+		  Catch e As IOException
+		  End Try
 
 		  mDocumentsPath = extractedDocuments
 		  Return True
@@ -128,19 +216,39 @@ Protected Class Docset
 		Function GetEntry(entryName As String) As String
 		  // Returns "" if the entry, its HTML file, or the DB itself is
 		  // unavailable — callers surface a ToolResult.Failure in that case.
-		  If Not EnsureDatabase Then Return ""
-		  If Not EnsureDocuments Then Return ""
+		  // LastError then says why, or is "" when the entry simply doesn't
+		  // exist. The name is looked up before the documents are made
+		  // available, so an unknown name never triggers a tarix extraction.
+		  mLastError = ""
+		  If Not EnsureDatabase Then
+		    mLastError = "Could not open the docset index (Contents/Resources/docSet.dsidx)."
+		    Return ""
+		  End If
 
+		  // CAST(?1 AS TEXT): a String read from StdIn carries no encoding, and
+		  // a String with no encoding can be bound as a BLOB. In SQLite a BLOB
+		  // never equals a TEXT value, so "name = ?1" matched nothing even for
+		  // names search_docset had just returned (its LIKE converts both
+		  // sides to text, which is why searching worked). Measured against
+		  // Zeal's Xojo docset: name = 'JSONItem.Append' finds 1 row, name =
+		  // CAST('JSONItem.Append' AS BLOB) finds 0.
 		  Var path As String
 		  Try
-		    Var rs As RowSet = mDB.SelectSQL("SELECT path FROM searchIndex WHERE name = ?1 LIMIT 1", entryName)
+		    Var rs As RowSet = mDB.SelectSQL("SELECT path FROM searchIndex WHERE name = CAST(?1 AS TEXT) LIMIT 1", entryName)
 		    If rs = Nil Or rs.AfterLastRow Then Return ""
 		    path = rs.Column("path").StringValue
 		  Catch e As DatabaseException
+		    mLastError = "The docset index query failed: " + e.Message
 		    Return ""
 		  End Try
 
 		  If path = "" Then Return ""
+
+		  If Not EnsureDocuments Then
+		    mLastError = mExtractError
+		    If mLastError = "" Then mLastError = "The docset's Documents folder is missing."
+		    Return ""
+		  End If
 
 		  // path may carry a trailing #anchor fragment — only the file part
 		  // identifies what to read from Documents/; the anchor names a
@@ -151,7 +259,10 @@ Protected Class Docset
 		  If hashPos >= 0 Then relativeFile = path.Left(hashPos)
 
 		  Var htmlFile As FolderItem = ResolveDocumentPath(relativeFile)
-		  If htmlFile = Nil Or Not htmlFile.Exists Then Return ""
+		  If htmlFile = Nil Or Not htmlFile.Exists Then
+		    mLastError = "The entry's page (" + relativeFile + ") is missing from the docset's documents."
+		    Return ""
+		  End If
 
 		  Try
 		    Var tis As TextInputStream = TextInputStream.Open(htmlFile)
@@ -160,6 +271,7 @@ Protected Class Docset
 		    tis.Close
 		    Return StripHTML(html)
 		  Catch e As IOException
+		    mLastError = "Could not read " + htmlFile.NativePath + ": " + e.Message
 		    Return ""
 		  End Try
 		End Function
@@ -272,7 +384,15 @@ Protected Class Docset
 	#tag EndProperty
 
 	#tag Property, Flags = &h21
+		Private mExtractError As String
+	#tag EndProperty
+
+	#tag Property, Flags = &h21
 		Private mHasDatabase As Boolean
+	#tag EndProperty
+
+	#tag Property, Flags = &h21
+		Private mLastError As String
 	#tag EndProperty
 
 	#tag Property, Flags = &h21
@@ -290,6 +410,15 @@ Protected Class Docset
 			End Get
 		#tag EndGetter
 		DocsetName As String
+	#tag EndComputedProperty
+
+	#tag ComputedProperty, Flags = &h0
+		#tag Getter
+			Get
+			  Return mLastError
+			End Get
+		#tag EndGetter
+		LastError As String
 	#tag EndComputedProperty
 
 
