@@ -443,6 +443,23 @@ Protected Class Docset
 	#tag EndMethod
 
 	#tag Method, Flags = &h21
+		Private Function FencedCode(code As String) As String
+		  // A code block's text as a ``` fenced block on its own lines, without
+		  // the line breaks a generator leaves at its start or end; "" when the
+		  // block holds only whitespace.
+		  Var s As String = code
+		  While s.BeginsWith(Chr(10)) Or s.BeginsWith(Chr(13))
+		    s = s.Middle(1)
+		  Wend
+		  While s.EndsWith(Chr(10)) Or s.EndsWith(Chr(13))
+		    s = s.Left(s.Length - 1)
+		  Wend
+		  If s.Trim = "" Then Return ""
+		  Return Chr(10) + "```" + Chr(10) + s + Chr(10) + "```" + Chr(10)
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h21
 		Private Function IndexOfTagText(html As String, start As Integer, lowerText As String) As Integer
 		  // Byte position of lowerText or its uppercase form, whichever comes
 		  // first. Tag names are case-insensitive and IndexOfBytes is not, and
@@ -486,6 +503,38 @@ Protected Class Docset
 	#tag EndMethod
 
 	#tag Method, Flags = &h21
+		Private Function MatchingDivClose(html As String, start As Integer) As Integer
+		  // Byte position of the </div> that closes a <div> whose content starts
+		  // at start, counting the <div>s nested inside it; -1 if there is none.
+		  Var depth As Integer = 1
+		  Var pos As Integer = start
+		  While depth > 0
+		    Var openAt As Integer = IndexOfTagText(html, pos, "<div")
+		    Var closeAt As Integer = IndexOfTagText(html, pos, "</div>")
+		    If closeAt < 0 Then Return -1
+		    If openAt >= 0 And openAt < closeAt Then
+		      depth = depth + 1
+		      pos = openAt + 4
+		    Else
+		      depth = depth - 1
+		      If depth = 0 Then Return closeAt
+		      pos = closeAt + 6
+		    End If
+		  Wend
+		  Return -1
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h21
+		Private Function SourceLineBreaksRemoved(html As String) As String
+		  // The line breaks in a code block's HTML source dropped, for a block
+		  // that marks its lines with <br>: a browser shows a source line break
+		  // there as nothing more than the <br> already gives.
+		  Return html.ReplaceAllBytes(Chr(13), "").ReplaceAllBytes(Chr(10), "")
+		End Function
+	#tag EndMethod
+
+	#tag Method, Flags = &h21
 		Private Function SourceWhitespaceAsSpaces(text As String) As String
 		  // Line breaks and tabs in HTML source are layout, not content: a
 		  // browser shows each as a space. Runs of spaces are collapsed later,
@@ -510,7 +559,10 @@ Protected Class Docset
 		  //   contents, not just their tags. Otherwise their code comes back as
 		  //   page text (Zeal's Xojo docset has six scripts per page), and each
 		  //   code sample's copy button adds its icon's "Copy to clipboard".
-		  // - <pre> becomes a ``` fenced block with its line breaks kept.
+		  // - <pre> becomes a ``` fenced block with its line breaks kept, and so
+		  //   does the old Xojo wiki's <div class="codesnippet">, which marks
+		  //   its lines with <br> and keeps the indentation after each one.
+		  // - A table's caption gets a line of its own, before the header row.
 		  // - A link with an http(s) target becomes [text](url); any other link
 		  //   keeps only its text, as a docset-relative path means nothing to
 		  //   the reader. (MBSDocsetParser rewrites those to the MBS website,
@@ -580,12 +632,22 @@ Protected Class Docset
 		    Case "pre"
 		      Var closeAt As Integer = IndexOfTagText(html, tagEnd + 1, "</pre>")
 		      If closeAt >= 0 Then
-		        Var code As String = InlineText(html.MiddleBytes(tagEnd + 1, closeAt - tagEnd - 1))
-		        While code.EndsWith(Chr(10)) Or code.EndsWith(Chr(13))
-		          code = code.Left(code.Length - 1)
-		        Wend
-		        If code.Trim <> "" Then parts.Add(Chr(10) + "```" + Chr(10) + code + Chr(10) + "```" + Chr(10))
+		        parts.Add(FencedCode(InlineText(html.MiddleBytes(tagEnd + 1, closeAt - tagEnd - 1))))
 		        next_ = closeAt + 6
+		      End If
+
+		    Case "div"
+		      // The old Xojo wiki (MediaWiki) puts code in <div class="codesnippet">
+		      // instead of <pre>: one <br /> per line, the indentation as spaces
+		      // after it. Fenced like <pre>, so CleanText keeps those spaces.
+		      Var classList As String = " " + AttributeValue(tagText, "class") + " "
+		      If Not selfClosing And classList.IndexOf(" codesnippet ") >= 0 Then
+		        Var closeAt As Integer = MatchingDivClose(html, tagEnd + 1)
+		        If closeAt >= 0 Then
+		          Var snippet As String = html.MiddleBytes(tagEnd + 1, closeAt - tagEnd - 1)
+		          parts.Add(FencedCode(InlineText(SourceLineBreaksRemoved(snippet))))
+		          next_ = closeAt + 6
+		        End If
 		      End If
 
 		    Case "a"
@@ -608,7 +670,7 @@ Protected Class Docset
 		      If cellDepth > 0 Then cellDepth = cellDepth - 1
 		      parts.Add(Chr(9))
 
-		    Case "br", "/p", "/div", "/tr", "/li", "/dt", "/dd", "/table", "/ul", "/ol", _
+		    Case "br", "/p", "/div", "/tr", "/li", "/dt", "/dd", "/table", "/ul", "/ol", "/caption", _
 		      "/h1", "/h2", "/h3", "/h4", "/h5", "/h6", "/blockquote", "/section"
 		      If name = "/tr" Or name = "/table" Then cellDepth = 0
 		      If cellDepth > 0 Then
