@@ -6,7 +6,7 @@ Inherits MCPKit.Tool
 		  Super.Constructor("hash_file", "Returns the MD5 or SHA-256 hex digest of a file on disk. Use this to verify that a write_file operation landed correctly — call hash_file before and after writing to confirm the content changed as expected, or call it after writing and compare against a known-good hash. Also useful to detect whether a file has changed between sessions. Files are hashed in 1 MB chunks, so arbitrarily large files are supported. Access is restricted to the directories configured via --file-root.")
 		  
 		  Parameters.Add(New MCPKit.ToolParameter("path", MCPKit.ToolParameterTypes.String_, _
-		  "Absolute path to the file to hash (e.g. /Users/you/GitHub/MyApp/src/Tools/MyTool.xojo_code). Must be inside an allowed file root.", _
+		  "Absolute path to the file to hash (e.g. /Users/you/GitHub/MyApp/src/Tools/MyTool.xojo_code, or C:\Users\you\GitHub\MyApp\src\Tools\MyTool.xojo_code on Windows). Must be inside an allowed file root.", _
 		  False, "", True))
 		  
 		  Parameters.Add(New MCPKit.ToolParameter("algorithm", MCPKit.ToolParameterTypes.String_, _

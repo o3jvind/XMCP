@@ -6,7 +6,7 @@ Inherits MCPKit.Tool
 		  Super.Constructor("read_file", "Reads the full text content of a file from disk and returns it verbatim as a string, with no added header or footer — safe to write straight back with write_file. Use this to read Xojo source files (.xojo_code, .xojo_window, .xojo_project) before editing them — always read first so you can make a precise targeted change. Also use for reading any text file on disk (logs, config files, scripts). Content is read as UTF-8. For large files, use the offset and length parameters to read in chunks; offsets are true character offsets, so multibyte UTF-8 content is chunked safely. An empty result at a nonzero offset means the offset is at or past the end of the file. Access is restricted to the directories configured via --file-root.")
 		  
 		  Parameters.Add(New MCPKit.ToolParameter("path", MCPKit.ToolParameterTypes.String_, _
-		  "Absolute path to the file to read (e.g. /Users/you/GitHub/MyApp/src/Tools/MyTool.xojo_code). Must be inside an allowed file root.", _
+		  "Absolute path to the file to read (e.g. /Users/you/GitHub/MyApp/src/Tools/MyTool.xojo_code, or C:\Users\you\GitHub\MyApp\src\Tools\MyTool.xojo_code on Windows). Must be inside an allowed file root.", _
 		  False, "", True))
 		  
 		  Parameters.Add(New MCPKit.ToolParameter("offset", MCPKit.ToolParameterTypes.Integer_, _

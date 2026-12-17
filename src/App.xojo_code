@@ -141,6 +141,9 @@ Inherits MCPKit.ServerApplication
 		  If Verbose And fileToolsEnabled Then
 		    System.DebugLog("File tools enabled. Allowed roots: " + FileGuard.AllowedRootsDescription)
 		  End If
+		  If fileToolsEnabled And FileGuard.IgnoredRootsDescription <> "" Then
+		    System.DebugLog("WARNING: --file-root entries ignored, because they aren't absolute paths on this platform: " + FileGuard.IgnoredRootsDescription)
+		  End If
 
 		  // Register all MCP tools from the same list used by terminal help, so
 		  // the two can never drift apart.
@@ -217,7 +220,8 @@ Inherits MCPKit.ServerApplication
 		    Print("")
 		    Print("  The write_file/read_file/hash_file tools are disabled by default. Enable")
 		    Print("  them with --enable-file-tools and restrict access with --file-root, a")
-		    Print("  comma-separated list of absolute paths (default: /tmp).")
+		    Print("  comma-separated list of absolute paths (default: /tmp; on Windows the")
+		    Print("  user's temporary folder).")
 		    Print("")
 		    Print("  Make sure the Xojo IDE is running before starting this server.")
 		    Print("")
@@ -249,7 +253,7 @@ Inherits MCPKit.ServerApplication
 		  CommandLineParser.AddOption("", "docset-path", "Path to a Dash/Zeal-style .docset bundle (repeatable)", MCPKit.OptionTypes.String)
 		  CommandLineParser.OptionValue("docset-path").IsArray = True
 		  CommandLineParser.AddOption("", "enable-file-tools", "Enable the write_file/read_file/hash_file tools (disabled by default)", MCPKit.OptionTypes.Boolean)
-		  CommandLineParser.AddOption("", "file-root", "Comma-separated absolute paths the file tools may access (default: /tmp)", MCPKit.OptionTypes.String)
+		  CommandLineParser.AddOption("", "file-root", "Comma-separated absolute paths the file tools may access (default: /tmp; on Windows the user's temporary folder)", MCPKit.OptionTypes.String)
 
 		End Sub
 	#tag EndEvent
