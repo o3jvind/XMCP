@@ -336,7 +336,7 @@ Protected Module FileGuard
 		  Var parent As String = String.FromArray(segs, sep)
 		  If parent = "" Then
 		    parent = "/"
-		  ElseIf parent.EndsWith(":") Then
+		  ElseIf TargetWindows And parent.EndsWith(":") Then
 		    // The parent of "C:\name" is the drive root, "C:\" - not "C:", which
 		    // means the current folder on that drive.
 		    parent = parent + "\"
